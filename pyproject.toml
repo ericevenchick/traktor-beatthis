@@ -1,0 +1,26 @@
+[project]
+name = "traktor-beatthis"
+version = "0.1.0"
+description = "Offline 4/4 tempo map analysis and click preview for FLAC"
+license = "MIT"
+requires-python = "==3.11.*"
+dependencies = [
+  "beat-this==1.1.0",
+  "torch==2.8.0",
+  "torchaudio==2.8.0",
+  "numpy>=1.26,<3",
+  "soundfile>=0.13",
+]
+
+[project.scripts]
+traktor-beatthis = "traktor_beatthis.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+markers = ["model: optional CPU inference with real weights"]

@@ -1,0 +1,14 @@
+*
+!*/
+!*.py
+!*.md
+!pyproject.toml
+!uv.lock
+!.gitignore
+!LICENSE
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+test-song/
+captures/

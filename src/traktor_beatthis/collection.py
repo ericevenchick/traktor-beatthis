@@ -39,7 +39,13 @@ def require_closed():
 
 def mac_location(audio):
     """Use the actual filesystem's volume name, including on the boot disk."""
-    root = next(parent for parent in audio.parents if parent.is_mount())
+    # On macOS /Users can live on a different APFS device while Traktor
+    # records its path relative to the startup volume.
+    root = Path("/")
+    if audio.is_relative_to("/Volumes"):
+        root = next(parent for parent in audio.parents if parent.is_mount())
+        if root == Path("/"):
+            raise ValueError("Cannot identify mounted audio volume")
     result = subprocess.run(
         ["/usr/sbin/diskutil", "info", "-plist", str(root)],
         capture_output=True,
@@ -86,7 +92,7 @@ def install(path, original, candidate, check_audio):
         sync_directory(path.parent)
         if backup.read_bytes() != original:
             raise RuntimeError("Backup verification failed; collection unchanged")
-        print(f"Verified backup: {backup}")
+        print(f"Verified backup: {backup}", flush=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
             staging = Path(f.name)
         try:

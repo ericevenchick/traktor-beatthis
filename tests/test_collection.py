@@ -136,3 +136,46 @@ def test_one_command(tmp_path, monkeypatch, capsys):
     assert cli.main(args) == 0
     assert path.read_bytes() == adapter.proof(BASE)
     assert next(tmp_path.glob("*.bak")).read_bytes() == BASE
+
+
+def test_interactive_install(tmp_path, monkeypatch):
+    data = fixture(tmp_path)
+    path = tmp_path / "collection.nml"
+    path.write_bytes(BASE)
+    plan = tmp_path / "fresh.json"
+    monkeypatch.setattr(collection, "default_collection", lambda: path)
+    monkeypatch.setattr(collection, "require_closed", lambda: None)
+    monkeypatch.setattr(
+        collection,
+        "mac_location",
+        lambda _: ("Mac", "/Music/Various Artists/click.flac"),
+    )
+    args = ["test-install", str(plan), "--replace-grid"]
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "INSTALL")
+    bad = data["beats"].copy()
+    bad.pop(20)
+    cli.save(
+        plan, cli.make_plan(data["source"], bad, data["downbeats"], 20.0, cli.MODEL)
+    )
+    assert cli.main(args) == 2
+    plan.unlink()
+    cli.save(
+        plan,
+        cli.make_plan(
+            data["source"],
+            data["beats"],
+            data["downbeats"],
+            20.0,
+            cli.MODEL,
+            legacy_bridge=[5.0, 13.0],
+        ),
+    )
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    assert cli.main(args) == 2
+    assert path.read_bytes() == BASE and not list(tmp_path.glob("*.bak"))
+    monkeypatch.setattr("builtins.input", lambda _: "INSTALL")
+    assert cli.main(args) == 0
+    assert next(tmp_path.glob("*.bak")).read_bytes() == BASE
+    assert cli.main(args) == 2
+    assert len(list(tmp_path.glob("*.bak"))) == 1

@@ -152,7 +152,7 @@ fails, isolate additional state one file at a time from fresh profiles.
 Keep export disabled until repeatable. Roll back by discarding the test
 profile and restoring the untouched baseline snapshot and its audio copy.
 
-## Closed collection transaction (gated)
+## Closed collection transaction (interactive test only)
 
 Only the track TEMPO BPM attribute and unassigned, recognized grid cues
 are eligible for changes. Byte spans are patched and checked against an

@@ -5,7 +5,8 @@ the proposed grid over the original audio. Python 3.11, uv, CPU. Target:
 Apple Silicon macOS; developed on Linux.
 
 **Traktor Pro 4 reload is unverified. General export and automatic
-replacement are disabled.** The click-only proof writes a new candidate.
+replacement are disabled.** The experimental `test-install` command
+can replace a closed collection after interactive confirmation.
 No audio tag writes. See [capture protocol and
 requested samples](docs/traktor-format.md) and [test results](docs/validation.md).
 
@@ -49,12 +50,31 @@ shared slots are skipped. After inference, a steady fit or a review result
 also stops the update. This does not guarantee detection of every steady
 song. Plans are saved under `~/.traktor-beatthis/run-*/plan.json`.
 
-Currently even a ready variable map stops after in-memory checks (exit 1).
-There is no CLI bypass. Once a layout passes the reload tests, the
-installation transaction will verify an independent timestamped sibling
-backup before atomic replacement. No backup is needed or created for a
-skipped or gated run. Keep Traktor closed throughout; process checks
-and advisory locks cannot prevent another app from writing concurrently.
+The ordinary command stops after in-memory checks, even for a ready map.
+
+## Experimental one-track reload test (macOS)
+
+Prefer a disposable profile. Listen to the preview first, then quit
+Traktor completely and keep other writers closed:
+
+```sh
+traktor-beatthis test-install fresh.json --replace-grid
+```
+
+Verify the printed collection, original FLAC and warnings. Type `INSTALL`
+only if you approve the timing, including any inferred sections. This
+authorizes a one-track experiment with an unverified layout. It backs up
+and replaces the **whole NML file**. The backup does not include FLAC tags
+or caches. This command requires a unique location and a replaceable grid.
+It rejects unresolved phase or beat-count warnings, pickups, steady grids
+and errors over 40 ms outside inferred sections. That limit is a
+precaution, not a guarantee of musical accuracy.
+
+Reopen without reanalysis; verify tempo, downbeats, cues and loops, then
+quit and reopen again. To roll back, quit Traktor and restore the printed
+timestamped backup as `collection.nml`. This undoes subsequent collection
+edits too. Process checks and advisory locks cannot prevent another app
+from writing concurrently.
 
 ## Analyze a selected folder or pattern
 

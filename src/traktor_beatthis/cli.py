@@ -284,7 +284,56 @@ def prepare(args):
     return 0
 
 
+def test_install(args):
+    """Interactive single-track reload experiment; never used by bulk or export."""
+    collection.require_closed()
+    path = (args.collection or collection.default_collection()).absolute()
+    if path.name.lower() != "collection.nml":
+        raise ValueError("Select the closed Traktor profile's collection.nml")
+    original = collection.snapshot(path)
+    tracks = adapter.entries(original)
+    plan = load(args.input)
+    audio = Path(plan["source"]["path"])
+    index = adapter.match(tracks, collection.mac_location(audio))
+    old = adapter.replaceable(tracks[index], args.replace_grid)
+    print(f"Collection: {path} ({len(tracks)} tracks)\nSelected: {audio}")
+    summary(plan)
+    if len(plan["bpms"]) < 2 or plan["phase"] != 0:
+        raise adapter.Skip("Test requires a variable grid starting on a downbeat")
+    allowed = ("Isolated timing outlier", "Residual exceeds target", "Listen through ")
+    if any(not w["reason"].startswith(allowed) for w in plan["warnings"]):
+        raise adapter.Skip("Unresolved beat count or phase; cannot install this plan")
+    if plan["residual_ms"]["max"] > 40:
+        raise adapter.Skip("Timing error exceeds 40 ms outside inferred passages")
+    sections = [(s, bpm) for (_, s), bpm in zip(plan["anchors"], plan["bpms"])]
+    proposed = adapter.candidate(original, index, sections, args.replace_grid)
+    if proposed == original:
+        raise adapter.Skip("Grid already matches; no changes needed")
+    print(
+        f"Entry {index + 1}: {len(old)} → {len(sections)} markers. "
+        "Experimental: Traktor reload and bar phase unverified.\n"
+        "This will back up and replace the entire collection.nml. Keep Traktor closed."
+    )
+    if not sys.stdin.isatty():
+        raise adapter.Skip("Interactive confirmation required")
+    try:
+        answer = input(
+            "After listening and checking the paths, type INSTALL to approve this grid: "
+        )
+    except EOFError:
+        answer = ""
+    if answer != "INSTALL":
+        raise adapter.Skip("Cancelled; collection unchanged")
+    collection.install(path, original, proposed, lambda: check_source(plan))
+    print(
+        "Installed. Reopen Traktor without reanalysis and verify after a second launch."
+    )
+    return 0
+
+
 def run(args):
+    if args.command == "test-install":
+        return test_install(args)
     if args.command == "bulk":
         return bulk(args)
     if args.command == "prepare":
@@ -397,6 +446,13 @@ def main(argv=None):
     prepare_parser.add_argument("--collection", type=Path)
     prepare_parser.add_argument("--target-ms", type=float, default=20.0)
     prepare_parser.add_argument("--replace-grid", action="store_true")
+    trial = commands.add_parser(
+        "test-install",
+        help="Experimental: back up and replace a closed collection after interactive review",
+    )
+    trial.add_argument("input", type=Path, help="Saved plan JSON")
+    trial.add_argument("--collection", type=Path)
+    trial.add_argument("--replace-grid", action="store_true", required=True)
     proof = commands.add_parser(
         "proof", help="Create a test candidate only for an isolated click.flac baseline"
     )

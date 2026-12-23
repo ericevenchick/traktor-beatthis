@@ -1,4 +1,4 @@
-"""Experimental NML v20 serialization. Only the click proof can be published."""
+"""Experimental NML v20 serialization for controlled reload tests."""
 
 import re
 from copy import deepcopy

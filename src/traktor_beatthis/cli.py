@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import adapter, collection
 from .audio import describe, fixture, publish, render, save, unused
-from .grid import bridge_fit, fit, reconstruct
+from .grid import bridge_fit, detections, find_bridges, fit, fit_bridges, reconstruct
 from .nml import read_grids
 
 MODEL = {"checkpoint_path": "final0", "device": "cpu", "dbn": False}
@@ -37,13 +37,30 @@ def detect(path, model=None):
     return list(map(float, beats)), list(map(float, downbeats))
 
 
-def make_plan(source, beats, downbeats, target_ms, model, bridge=None):
+def make_plan(source, beats, downbeats, target_ms, model, bridge=None, *, auto=True):
     options = {"target_ms": target_ms, "min_segment": 4, "meter": "4/4"}
+    schema = 1
     if bridge is None:
         result = fit(beats, downbeats, source["duration"], target_ms)
+        if auto and result["status"] == "review":
+            duration = source["duration"]
+            bridges = find_bridges(
+                detections(beats, duration), detections(downbeats, duration)
+            )
+            if bridges:
+                try:
+                    result = fit_bridges(beats, downbeats, duration, target_ms, bridges)
+                except ValueError:
+                    # Global phase can disagree even with stable local context.
+                    # Keep the original review map and its timing warnings.
+                    pass
+                else:
+                    options["automatic_bridges"] = bridges
+                    schema = 3
     else:
         result = bridge_fit(beats, downbeats, source["duration"], target_ms, bridge)
         options["bridge"] = bridge
+        schema = 2
     packages = {
         name: version(name)
         for name in (
@@ -56,7 +73,7 @@ def make_plan(source, beats, downbeats, target_ms, model, bridge=None):
         )
     }
     return dict(
-        schema=1 if bridge is None else 2,
+        schema=schema,
         source=source,
         model=model,
         packages=packages,
@@ -81,8 +98,8 @@ def check_source(data):
 
 
 def validate_evidence(data):
-    if type(data.get("schema")) is not int or data["schema"] not in (1, 2):
-        raise ValueError("Unsupported plan schema; expected 1 or 2")
+    if type(data.get("schema")) is not int or data["schema"] not in (1, 2, 3):
+        raise ValueError("Unsupported plan schema; expected 1, 2 or 3")
     if data["schema"] == 2 and not isinstance(data["options"]["bridge"], list):
         raise ValueError("Missing bridge endpoints")
     check_source(data)
@@ -116,6 +133,7 @@ def load(path):
         data["options"]["target_ms"],
         data["model"],
         data["options"]["bridge"] if data["schema"] == 2 else None,
+        auto=data["schema"] == 3,
     )
     expected["packages"] = data["packages"]
     if json.dumps(data, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -125,13 +143,17 @@ def load(path):
 
 def summary(plan):
     print(f"{plan['status']} · {len(plan['bpms'])} tempo markers · {plan['model']}")
+    for start, end in plan["options"].get("automatic_bridges", []):
+        print(
+            f"Automatic timing correction: {start:.3f}–{end:.3f} s (listen to verify)"
+        )
     for (index, start), bpm in zip(plan["anchors"], plan["bpms"]):
         bar, beat = divmod(index - plan["phase"], 4)
         print(f"{start:10.6f} s  bar {bar + 1}.{beat + 1}  {bpm:.4f} BPM")
     if plan["residual_ms"]:
         print(
             "Absolute error outside bridge (ms):"
-            if plan["schema"] == 2
+            if plan["schema"] in (2, 3)
             else "Absolute error vs detections (ms):",
             "  ".join(f"{k} {v:.3f}" for k, v in plan["residual_ms"].items()),
         )
@@ -289,6 +311,10 @@ def run(args):
         check_source(plan)
         save(args.out, plan)
     elif args.command == "refit":
+        if args.click_out:
+            unused(args.click_out)
+            if args.click_out.resolve() == args.out.resolve():
+                raise ValueError("Choose separate plan and preview outputs")
         raw = read(args.input)
         if "schema" in raw:
             validate_evidence(raw)
@@ -303,10 +329,13 @@ def run(args):
             args.target_ms,
             raw.get("model", "fixture"),
             args.bridge,
+            auto=not args.no_auto,
         )
         if "schema" in raw:
             plan["packages"] = raw["packages"]
         save(args.out, plan)
+        if args.click_out:
+            render(plan, reconstruct(plan["anchors"]), args.click_out)
     else:
         plan = load(args.input)
         if args.command == "preview" and args.click_out:
@@ -370,6 +399,17 @@ def main(argv=None):
             p.add_argument("--target-ms", type=float, default=20.0)
         if name == "refit":
             p.add_argument(
+                "--click-out",
+                type=Path,
+                help="Also render the refitted grid as FLAC or WAV",
+            )
+            mode = p.add_mutually_exclusive_group()
+            mode.add_argument(
+                "--no-auto",
+                action="store_true",
+                help="Refit without automatic timing corrections",
+            )
+            mode.add_argument(
                 "--bridge",
                 type=float,
                 nargs=2,

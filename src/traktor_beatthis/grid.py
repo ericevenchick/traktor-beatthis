@@ -166,10 +166,7 @@ def fit(beats, downbeats, duration, target_ms=20.0):
     }
 
 
-def bridge_fit(beats, downbeats, duration, target_ms, bridge):
-    """Propose whole bars between two observed downbeats, always for review."""
-    t = detections(beats, duration)
-    down = detections(downbeats, duration)
+def bridge_bounds(t, down, bridge):
     start, end = bridge
     if not start < end or start not in down or end not in down:
         raise ValueError("Choose two increasing detected downbeat times in seconds")
@@ -199,34 +196,107 @@ def bridge_fit(beats, downbeats, duration, target_ms, bridge):
         counts.append(count)
     if counts[0] != counts[1]:
         raise ValueError("Different beat counts predicted on either side")
+    return left, right, count
 
-    before = fit(t[: left + 1], down[down <= start], duration, target_ms)
-    after = fit(t[right:], down[down >= end], duration, target_ms)
-    if before["phase"] != left % 4 or after["phase"] != 0:
-        raise ValueError("Downbeat phase conflict outside bridge")
-    anchors = before["anchors"] + [[i + left + count, s] for i, s in after["anchors"]]
-    anchors[len(before["anchors"]) - 1][1] = float(start)
-    anchors[len(before["anchors"])][1] = float(end)
+
+def find_bridges(t, down):
+    """Find short subdivision bursts that also disrupt the downbeat pattern."""
+    intervals = np.diff(t)
+    bridges = []
+    next_left = 8
+    for j, start in enumerate(down):
+        left = int(np.searchsorted(t, start))
+        if left < next_left or left + 12 >= len(t) or t[left] != start:
+            continue
+        period = (start - t[left - 8]) / 8
+        if min(intervals[left : left + 4]) > 0.65 * period:
+            continue
+        for end in down[j + 1 :]:
+            if end - start > 32.35 * period:
+                break
+            try:
+                _, right, count = bridge_bounds(t, down, (start, end))
+            except ValueError:
+                continue
+            ratios = intervals[left:right] * count / (end - start)
+            half = (ratios >= 0.35) & (ratios <= 0.65)
+            regular = (ratios >= 0.8) & (ratios <= 1.2)
+            # A coherent faster groove can be intentional. Require a mixture
+            # of half-beats and regular beats plus conflicting bar evidence.
+            if (
+                right - left <= count
+                or half.sum() < 2
+                or not half[-4:].any()
+                or regular.sum() < 4
+                or not (half | regular).all()
+            ):
+                continue
+            interior = down[(down > start) & (down < end)]
+            if np.array_equal(interior, t[left + 4 : right : 4]):
+                continue
+            if not len(interior):
+                continue
+            offsets = (interior - start) * count / (end - start)
+            if not np.any(abs(offsets - 4 * np.rint(offsets / 4)) > 0.25):
+                continue
+            bridges.append([float(start), float(end)])
+            next_left = right + 8
+            break
+    return bridges
+
+
+def bridge_fit(beats, downbeats, duration, target_ms, bridge):
+    """Propose whole bars between two observed downbeats, always for review."""
+    return fit_bridges(beats, downbeats, duration, target_ms, [bridge])
+
+
+def fit_bridges(beats, downbeats, duration, target_ms, bridges):
+    t = detections(beats, duration)
+    down = detections(downbeats, duration)
+    bounds = [bridge_bounds(t, down, pair) for pair in bridges]
+    anchors, mapping, warnings = [], [], []
+    combined = {key: [] for key in ("accepted", "excluded", "aligned_downbeats")}
+    first = 0
+    for last, right, count in [*bounds, (len(t) - 1, None, 0)]:
+        if last - first < 8:
+            raise ValueError("Insufficient context between repairs")
+        segment = fit(
+            t[first : last + 1],
+            down[(down >= t[first]) & (down <= t[last])],
+            duration,
+            target_ms,
+        )
+        if not first:
+            phase = segment["phase"]
+        if (first and segment["phase"] != 0) or (
+            right is not None and (last - first) % 4 != segment["phase"]
+        ):
+            raise ValueError("Downbeat phase conflict outside bridge")
+        offset = len(mapping)
+        if first:
+            segment["anchors"][0][1] = float(t[first])
+        if right is not None:
+            segment["anchors"][-1][1] = float(t[last])
+        anchors.extend([i + offset, s] for i, s in segment["anchors"])
+        mapping.extend(range(first, last + 1))
+        for key, values in combined.items():
+            values.extend(first + i for i in segment[key])
+        warnings.extend(segment["warnings"])
+        if right is not None:
+            combined["excluded"].extend(range(last + 1, right))
+            mapping.extend([None] * (count - 1))
+            warnings.append(
+                {
+                    "seconds": float(t[last]),
+                    "reason": f"Listen through {t[right]:.3f} s: proposed {count} intervals in place of {right - last}; interior timing inferred",
+                }
+            )
+            first = right
     grid = reconstruct(anchors)
-    mapping = list(range(left + 1)) + [None] * (count - 1) + list(range(right, len(t)))
     observed = [i for i, raw in enumerate(mapping) if raw is not None]
     raw_indices = [mapping[i] for i in observed]
     errors = abs(grid[observed] - t[raw_indices]) * 1000
 
-    def combined(key):
-        return before[key] + [right + i for i in after[key]]
-
-    excluded = sorted(combined("excluded") + list(range(left + 1, right)))
-    warnings = (
-        before["warnings"]
-        + [
-            {
-                "seconds": float(start),
-                "reason": f"Listen through {end:.3f} s: proposed {count} intervals in place of {right - left}; interior timing inferred",
-            }
-        ]
-        + after["warnings"]
-    )
     if errors.max() > target_ms + 1e-7 and not any(
         "Residual exceeds" in w["reason"] for w in warnings
     ):
@@ -237,10 +307,8 @@ def bridge_fit(beats, downbeats, duration, target_ms, bridge):
             }
         )
     return {
-        "phase": before["phase"],
-        "aligned_downbeats": combined("aligned_downbeats"),
-        "accepted": combined("accepted"),
-        "excluded": excluded,
+        "phase": phase,
+        **combined,
         "grid_to_raw": mapping,
         "anchors": anchors,
         "bpms": [

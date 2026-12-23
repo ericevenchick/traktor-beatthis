@@ -121,7 +121,27 @@ To measure real predictions against clicks independently of grid fitting:
 RUN_MODEL=1 uv run pytest -m model -s
 ```
 
-## Audition a suspected beat-count error
+## Automatic correction during breakdowns
+
+New analyses and refits automatically check for brief runs of extra beats.
+To update a saved plan and hear the result without rerunning inference:
+
+```sh
+traktor-beatthis refit song.json --out filtered.json --click-out filtered.flac
+```
+
+The filter looks for unusually short intervals mixed with regular beats
+and conflicting downbeats. It requires two stable bars on each side that
+independently predict the same whole-bar count. It can correct multiple
+separated passages. A consistent faster pulse, a long gap or unclear
+context won't trigger this correction. The detector sees timestamps only;
+it cannot distinguish every genuine musical change from an error.
+
+Each inferred passage is printed and recorded in `options.automatic_bridges`.
+These plans always return **2 (review)**, even when the files were written
+successfully. Compare with `refit --no-auto` to disable the filter.
+
+### Optional manual override
 
 If the detector switches to subdivisions or misses beats during a short
 passage, choose two **detected downbeat times in seconds** bracketing it:
@@ -138,12 +158,11 @@ The preview uses a straight line between those downbeats. A real offbeat
 or meter change may sound worse with this assumption. Listen before,
 during and after the passage. No audio is warped.
 
-Schema 2 retains the original `beats` and `downbeats`. `accepted`,
+Schemas 2 (manual) and 3 (automatic) retain the original `beats` and `downbeats`. `accepted`,
 `excluded` and `aligned_downbeats` refer to raw indices. Anchors use
 the proposed beat count; `grid_to_raw` maps each proposed beat back to
 the detector or `null` for inferred clicks. Errors exclude the interior
-of the bridge, where there is no verified correspondence. Refit without
-`--bridge` to use the original observations again.
+of each bridge, where there is no verified correspondence.
 
 ## Reading a plan
 

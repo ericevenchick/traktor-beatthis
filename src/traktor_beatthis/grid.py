@@ -1,4 +1,4 @@
-"""Fit beat-index -> seconds. Anchor indices always refer to the raw array."""
+"""Fit beat-index -> seconds. Bridged plans explicitly map indices to raw beats."""
 
 import itertools
 
@@ -65,6 +65,12 @@ def simplify(t, keep, phase, tolerance):
         knots.add(i)
         pending.extend([(a, i), (i, b)])
     return [[i, round(float(t[i]), 9)] for i in sorted(knots)]
+
+
+def residuals(errors):
+    return dict(
+        zip(("median", "p95", "max"), np.percentile(errors, [50, 95, 100]).tolist())
+    )
 
 
 def fit(beats, downbeats, duration, target_ms=20.0):
@@ -141,9 +147,7 @@ def fit(beats, downbeats, duration, target_ms=20.0):
     residual = None
     if len(grid):
         errors = abs(t - grid) * 1000
-        residual = dict(
-            zip(("median", "p95", "max"), np.percentile(errors, [50, 95, 100]).tolist())
-        )
+        residual = residuals(errors)
         if errors[keep].max() > target_ms + 1e-7:
             warn(
                 t[np.argmax(errors * keep)],
@@ -159,4 +163,90 @@ def fit(beats, downbeats, duration, target_ms=20.0):
         "residual_ms": residual,
         "warnings": warnings,
         "status": "review" if warnings else "ready",
+    }
+
+
+def bridge_fit(beats, downbeats, duration, target_ms, bridge):
+    """Propose whole bars between two observed downbeats, always for review."""
+    t = detections(beats, duration)
+    down = detections(downbeats, duration)
+    start, end = bridge
+    if not start < end or start not in down or end not in down:
+        raise ValueError("Choose two increasing detected downbeat times in seconds")
+    left, right = map(int, np.searchsorted(t, [start, end]))
+    if left < 8 or right + 8 >= len(t) or t[left] != start or t[right] != end:
+        raise ValueError(
+            "Need exact beat endpoints and two bars of context on each side"
+        )
+
+    # Demand independent agreement on the beat count and phase. Don't force
+    # a whole-bar interpretation on a tempo change or a gap in the evidence.
+    counts = []
+    for edge in (t[left - 8 : left + 1], t[right : right + 9]):
+        period = (edge[-1] - edge[0]) / 8
+        estimate = (end - start) / period
+        count = round(estimate)
+        if (
+            not np.array_equal(down[(down >= edge[0]) & (down <= edge[-1])], edge[::4])
+            or np.max(abs(np.diff(edge) / period - 1)) > 0.15
+            or abs(estimate - count) > 0.35
+            or count % 4
+            or not 4 <= count <= 32
+        ):
+            raise ValueError(
+                "Surrounding tempo and downbeats do not support a short whole-bar bridge"
+            )
+        counts.append(count)
+    if counts[0] != counts[1]:
+        raise ValueError("Different beat counts predicted on either side")
+
+    before = fit(t[: left + 1], down[down <= start], duration, target_ms)
+    after = fit(t[right:], down[down >= end], duration, target_ms)
+    if before["phase"] != left % 4 or after["phase"] != 0:
+        raise ValueError("Downbeat phase conflict outside bridge")
+    anchors = before["anchors"] + [[i + left + count, s] for i, s in after["anchors"]]
+    anchors[len(before["anchors"]) - 1][1] = float(start)
+    anchors[len(before["anchors"])][1] = float(end)
+    grid = reconstruct(anchors)
+    mapping = list(range(left + 1)) + [None] * (count - 1) + list(range(right, len(t)))
+    observed = [i for i, raw in enumerate(mapping) if raw is not None]
+    raw_indices = [mapping[i] for i in observed]
+    errors = abs(grid[observed] - t[raw_indices]) * 1000
+
+    def combined(key):
+        return before[key] + [right + i for i in after[key]]
+
+    excluded = sorted(combined("excluded") + list(range(left + 1, right)))
+    warnings = (
+        before["warnings"]
+        + [
+            {
+                "seconds": float(start),
+                "reason": f"Listen through {end:.3f} s: proposed {count} intervals in place of {right - left}; interior timing inferred",
+            }
+        ]
+        + after["warnings"]
+    )
+    if errors.max() > target_ms + 1e-7 and not any(
+        "Residual exceeds" in w["reason"] for w in warnings
+    ):
+        warnings.append(
+            {
+                "seconds": float(t[raw_indices[int(errors.argmax())]]),
+                "reason": "Residual exceeds target after reconstruction",
+            }
+        )
+    return {
+        "phase": before["phase"],
+        "aligned_downbeats": combined("aligned_downbeats"),
+        "accepted": combined("accepted"),
+        "excluded": excluded,
+        "grid_to_raw": mapping,
+        "anchors": anchors,
+        "bpms": [
+            60 * (b - a) / (v - u) for (a, u), (b, v) in itertools.pairwise(anchors)
+        ],
+        "residual_ms": residuals(errors),
+        "warnings": warnings,
+        "status": "review",
     }

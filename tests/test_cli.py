@@ -46,6 +46,24 @@ def test_truth(song, tmp_path, extension):
     assert run("fixture", "--out", song.parent) == 1
 
 
+def test_bridge_review_and_preview(song, tmp_path):
+    out = tmp_path / "bridged.json"
+    assert run("refit", song, "--bridge", "5", "13", "--out", out) == 2
+    data = cli.load(out)
+    assert data["schema"] == 2 and data["beats"] == cli.read(song)["beats"]
+    assert data["downbeats"] == cli.read(song)["downbeats"]
+    preview = tmp_path / "preview.flac"
+    assert run("preview", out, "--click-out", preview) == 2
+    assert sf.info(preview).frames == 48 * 48000
+    assert (
+        run("export", out, "--collection", "unused", "--out", tmp_path / "grid.nml")
+        == 2
+    )
+    data["status"] = "ready"
+    out.write_text(json.dumps(data))
+    assert run("preview", out) == 1
+
+
 def test_analyze_uses_fit_for_clicks(tmp_path, monkeypatch):
     audio = tmp_path / "source.flac"
     sf.write(audio, np.zeros(8 * 8000), 8000)

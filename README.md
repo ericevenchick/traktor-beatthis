@@ -121,6 +121,30 @@ To measure real predictions against clicks independently of grid fitting:
 RUN_MODEL=1 uv run pytest -m model -s
 ```
 
+## Audition a suspected beat-count error
+
+If the detector switches to subdivisions or misses beats during a short
+passage, choose two **detected downbeat times in seconds** bracketing it:
+
+```sh
+traktor-beatthis refit song.json --bridge 5.0 13.0 --out alternate.json
+traktor-beatthis preview alternate.json --click-out alternate.flac
+```
+
+Replace the example times with your own. Both commands intentionally
+return 2 for review. Run them separately. Each side needs two stable bars
+that independently predict the same whole-bar count (one to eight bars).
+The preview uses a straight line between those downbeats. A real offbeat
+or meter change may sound worse with this assumption. Listen before,
+during and after the passage. No audio is warped.
+
+Schema 2 retains the original `beats` and `downbeats`. `accepted`,
+`excluded` and `aligned_downbeats` refer to raw indices. Anchors use
+the proposed beat count; `grid_to_raw` maps each proposed beat back to
+the detector or `null` for inferred clicks. Errors exclude the interior
+of the bridge, where there is no verified correspondence. Refit without
+`--bridge` to use the original observations again.
+
 ## Reading a plan
 
 Schema 1 contains source identity (including SHA-256), duration in seconds,

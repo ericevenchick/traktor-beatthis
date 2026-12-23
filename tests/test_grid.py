@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from traktor_beatthis.grid import fit, reconstruct
+from traktor_beatthis.grid import bridge_fit, fit, reconstruct
 
 T = 1 + np.arange(96) * 0.5
 
@@ -65,3 +65,30 @@ def test_outlier():
     assert p["status"] == "review"
     assert p["residual_ms"]["max"] == pytest.approx(90)
     assert np.allclose(reconstruct(p["anchors"]), T)
+
+
+def test_extra_bar_bridge_retains_raw_indices_and_pickup():
+    start, end = T[18], T[34]
+    raw = np.r_[T[:19], np.linspace(start, end, 21)[1:-1], T[34:]]
+    down = raw[2::4]
+    plan = bridge_fit(raw, down, 50, 20, [start, end])
+    assert plan["phase"] == 2 and plan["status"] == "review"
+    assert plan["grid_to_raw"][18:35] == [18] + [None] * 15 + [38]
+    assert plan["excluded"] == list(range(19, 38))
+    assert sorted(plan["accepted"] + plan["excluded"]) == list(range(len(raw)))
+    assert np.allclose(reconstruct(plan["anchors"]), T)
+    assert plan["bpms"] == [120] * 3
+    assert plan["residual_ms"]["max"] == 0
+
+
+@pytest.mark.parametrize("bridge", [[1, 9], [13, 11], [5.1, 13], [5, 49]])
+def test_reject_unreliable_bridge(bridge):
+    with pytest.raises(ValueError):
+        bridge_fit(T, T[::4], 50, 20, bridge)
+
+
+def test_reject_tempo_change_at_bridge():
+    t = T.copy()
+    t[32:] = T[32] + np.arange(len(t) - 32) * 0.25
+    with pytest.raises(ValueError):
+        bridge_fit(t, t[::4], 50, 20, [T[16], T[32]])

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import adapter, collection
 from .audio import describe, fixture, publish, render, save, unused
-from .grid import fit, reconstruct
+from .grid import bridge_fit, fit, reconstruct
 from .nml import read_grids
 
 MODEL = {"checkpoint_path": "final0", "device": "cpu", "dbn": False}
@@ -37,8 +37,13 @@ def detect(path, model=None):
     return list(map(float, beats)), list(map(float, downbeats))
 
 
-def make_plan(source, beats, downbeats, target_ms, model):
-    result = fit(beats, downbeats, source["duration"], target_ms)
+def make_plan(source, beats, downbeats, target_ms, model, bridge=None):
+    options = {"target_ms": target_ms, "min_segment": 4, "meter": "4/4"}
+    if bridge is None:
+        result = fit(beats, downbeats, source["duration"], target_ms)
+    else:
+        result = bridge_fit(beats, downbeats, source["duration"], target_ms, bridge)
+        options["bridge"] = bridge
     packages = {
         name: version(name)
         for name in (
@@ -51,11 +56,11 @@ def make_plan(source, beats, downbeats, target_ms, model):
         )
     }
     return dict(
-        schema=1,
+        schema=1 if bridge is None else 2,
         source=source,
         model=model,
         packages=packages,
-        options={"target_ms": target_ms, "min_segment": 4, "meter": "4/4"},
+        options=options,
         beats=beats,
         downbeats=downbeats,
         **result,
@@ -76,8 +81,10 @@ def check_source(data):
 
 
 def validate_evidence(data):
-    if type(data.get("schema")) is not int or data["schema"] != 1:
-        raise ValueError("Unsupported plan schema; expected 1")
+    if type(data.get("schema")) is not int or data["schema"] not in (1, 2):
+        raise ValueError("Unsupported plan schema; expected 1 or 2")
+    if data["schema"] == 2 and not isinstance(data["options"]["bridge"], list):
+        raise ValueError("Missing bridge endpoints")
     check_source(data)
     if data["model"] not in (MODEL, "fixture") or not isinstance(
         data["packages"], dict
@@ -108,6 +115,7 @@ def load(path):
         data["downbeats"],
         data["options"]["target_ms"],
         data["model"],
+        data["options"]["bridge"] if data["schema"] == 2 else None,
     )
     expected["packages"] = data["packages"]
     if json.dumps(data, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -122,7 +130,9 @@ def summary(plan):
         print(f"{start:10.6f} s  bar {bar + 1}.{beat + 1}  {bpm:.4f} BPM")
     if plan["residual_ms"]:
         print(
-            "Absolute error vs detections (ms):",
+            "Absolute error outside bridge (ms):"
+            if plan["schema"] == 2
+            else "Absolute error vs detections (ms):",
             "  ".join(f"{k} {v:.3f}" for k, v in plan["residual_ms"].items()),
         )
     else:
@@ -292,6 +302,7 @@ def run(args):
             raw["downbeats"],
             args.target_ms,
             raw.get("model", "fixture"),
+            args.bridge,
         )
         if "schema" in raw:
             plan["packages"] = raw["packages"]
@@ -357,6 +368,14 @@ def main(argv=None):
             p.add_argument("--out", type=Path, required=True)
         if name in ("analyze", "refit"):
             p.add_argument("--target-ms", type=float, default=20.0)
+        if name == "refit":
+            p.add_argument(
+                "--bridge",
+                type=float,
+                nargs=2,
+                metavar=("START", "END"),
+                help="Preview inferred whole bars between detected downbeats in seconds; always review",
+            )
         if name == "export":
             p.add_argument("--collection", type=Path, required=True)
             p.add_argument(

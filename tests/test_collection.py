@@ -53,6 +53,24 @@ def test_preserve_cues(a, b):
         adapter.proof(BASE.replace(a, b))
 
 
+@pytest.mark.parametrize("state", [b"", b' LOCK="0"'])
+def test_lock_timestamp_is_preserved_on_unlocked_entry(state):
+    timestamp = b' LOCK_MODIFICATION_TIME="2026-01-02T03:04:05"'
+    entry = b"<ENTRY" + state + timestamp + b"><MODIFICATION_INFO" + timestamp + b"/>"
+    assert entry in adapter.proof(BASE.replace(b"<ENTRY>", entry))
+
+
+def test_lock_state_takes_precedence_over_timestamp():
+    entry = b'<ENTRY LOCK_MODIFICATION_TIME="2026-01-02T03:04:05" LOCK="1">'
+    with pytest.raises(adapter.Skip, match='ENTRY LOCK="1".*Unlock'):
+        adapter.proof(BASE.replace(b"<ENTRY>", entry))
+
+
+def test_unrecognized_lock_identifies_field():
+    with pytest.raises(adapter.Skip, match="INFO GRID_LOCK='yes'"):
+        adapter.proof(BASE.replace(b"<INFO ", b'<INFO GRID_LOCK="yes" '))
+
+
 def test_transaction(tmp_path, monkeypatch):
     path = tmp_path / "collection.nml"
     path.write_bytes(BASE)

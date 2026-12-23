@@ -55,12 +55,25 @@ def match(tracks, source):
 
 
 def replaceable(track, replace_grid):
-    if any(
-        "LOCK" in key.upper() and val != "0"
-        for node in track.iter()
-        for key, val in node.attrib.items()
-    ):
-        raise Skip("Locked track or unknown lock metadata")
+    if track.get("LOCK") == "1":
+        raise Skip(
+            'Track is locked (ENTRY LOCK="1"). Unlock the beatgrid in Traktor, '
+            "quit Traktor completely, then retry."
+        )
+    for node in track.iter():
+        for key, value in node.attrib.items():
+            if "LOCK" not in key.upper() or value == "0":
+                continue
+            # Traktor can retain the time of a lock change after unlocking.
+            if key == "LOCK_MODIFICATION_TIME" and node.tag in {
+                "ENTRY",
+                "MODIFICATION_INFO",
+            }:
+                continue
+            raise Skip(
+                f"Unknown lock metadata: {node.tag} {key}={value!r}. "
+                "Collection unchanged; check the track's lock state in Traktor."
+            )
     cues = [
         c for c in track.findall("CUE_V2") if c.get("TYPE") == "4" or c.findall("GRID")
     ]

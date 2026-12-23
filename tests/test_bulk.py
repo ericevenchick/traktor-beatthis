@@ -1,6 +1,6 @@
 import json
-import shutil
-from pathlib import Path
+
+import soundfile as sf
 
 from traktor_beatthis import cli
 from traktor_beatthis.audio import fixture
@@ -34,14 +34,14 @@ def pytest_fail():
 
 def test_bulk_one_model_and_per_track_results(tmp_path, monkeypatch):
     data = fixture(tmp_path)
-    for name in ("steady", "silence"):
-        shutil.copyfile(tmp_path / "click.flac", tmp_path / f"{name}.flac")
+    for name, rate in (("steady", 44100), ("silence", 32000)):
+        sf.write(tmp_path / f"{name}.flac", [0.0] * (rate * 10), rate)
     (tmp_path / "bad.flac").write_bytes(b"bad")
     out = tmp_path / "results"
     calls = []
 
-    def model(path):
-        calls.append(Path(path).stem)
+    def model(signal, sample_rate):
+        calls.append({48000: "click", 44100: "steady", 32000: "silence"}[sample_rate])
         if calls[-1] == "steady":
             return data["beats"][:16], data["downbeats"][:4]
         if calls[-1] == "silence":

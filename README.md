@@ -104,8 +104,10 @@ uv run traktor-beatthis preview tighter.json
 ```
 
 `--click-out` writes a new 24-bit `.flac` or `.wav` with audible clicks.
-It does not embed Traktor markers. Supply your own FLAC. Audio stays local. `analyze` calls
-[Beat This!](https://github.com/CPJKU/beat_this) once with `File2Beats(checkpoint_path="final0", device="cpu", dbn=False)`.
+It does not embed Traktor markers. Supply your own FLAC. Audio stays local.
+SoundFile decodes each FLAC at its original sample rate.
+[Beat This!](https://github.com/CPJKU/beat_this) handles downmixing,
+resampling and inference with `Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)`.
 The first run downloads `final0.ckpt` from `cloud.cp.jku.at` into
 `checkpoints/beat_this-final0.ckpt` under the Torch hub directory
 (`uv run python -c 'import torch; print(torch.hub.get_dir())'`).

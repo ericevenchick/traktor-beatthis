@@ -3,9 +3,10 @@ import glob
 import json
 import sys
 import tempfile
-import warnings
 from importlib.metadata import version
 from pathlib import Path
+
+import soundfile as sf
 
 from . import adapter, collection
 from .audio import describe, fixture, publish, render, save, unused
@@ -19,12 +20,12 @@ VERIFIERS = ()
 
 
 def load_model():
-    from beat_this.inference import File2Beats
+    from beat_this.inference import Audio2Beats
 
     if Path("final0").exists():
         raise ValueError("Move local 'final0' out of the way; it shadows the model ID")
     try:
-        return File2Beats(**MODEL)
+        return Audio2Beats(**MODEL)
     except ValueError as exc:
         raise ValueError(
             "Cannot load final0; check cloud.cp.jku.at access or Torch cache"
@@ -34,16 +35,9 @@ def load_model():
 def detect(path, model=None):
     if model is None:
         model = load_model()
-    # Beat This uses the pinned TorchAudio 2.8 loader. Revisit on upgrade.
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=r"^In 2\.9, this function's implementation will be changed to use "
-            r"torchaudio\.load_with_torchcodec` under the hood\.",
-            category=UserWarning,
-            module=r"^torchaudio\._backend\.utils$",
-        )
-        beats, downbeats = model(str(path))
+    # Audio2Beats handles channel averaging and resampling at the native rate.
+    signal, sample_rate = sf.read(path, dtype="float64")
+    beats, downbeats = model(signal, sample_rate)
     return list(map(float, beats)), list(map(float, downbeats))
 
 

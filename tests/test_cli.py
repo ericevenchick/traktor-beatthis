@@ -1,6 +1,5 @@
 import json
 import unicodedata
-import warnings
 
 import numpy as np
 import pytest
@@ -16,27 +15,20 @@ def run(*args):
     return cli.main(list(map(str, args)))
 
 
-def test_detect_only_filters_torchaudio_migration_notice():
-    notice = (
-        "In 2.9, this function's implementation will be changed to use "
-        "torchaudio.load_with_torchcodec` under the hood."
-    )
+@pytest.mark.parametrize("channels,rate", [(1, 48000), (2, 44100)])
+def test_detect_passes_native_audio_to_model(tmp_path, channels, rate):
+    path = tmp_path / "input.flac"
+    mono = np.array([0.0, 0.5, -0.25, 0.125])
+    samples = mono if channels == 1 else np.column_stack((mono, -mono))
+    sf.write(path, samples, rate, subtype="PCM_24")
 
-    def model(_):
-        for message in (notice, "Decoder issue"):
-            warnings.warn_explicit(
-                message, UserWarning, "utils.py", 213, module="torchaudio._backend.utils"
-            )
-        warnings.warn(notice, UserWarning, stacklevel=1)
-        return [], []
+    def model(signal, sample_rate):
+        assert sample_rate == rate
+        assert signal.dtype == np.float64
+        np.testing.assert_array_equal(signal, samples)
+        return np.array([0.0, 0.5]), np.array([0.0])
 
-    with warnings.catch_warnings(record=True) as seen:
-        warnings.simplefilter("always")
-        cli.detect("song.flac", model)
-        warnings.warn_explicit(
-            notice, UserWarning, "utils.py", 213, module="torchaudio._backend.utils"
-        )
-    assert [str(w.message) for w in seen] == ["Decoder issue", notice, notice]
+    assert cli.detect(path, model) == ([0.0, 0.5], [0.0])
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 import json
 import unicodedata
+import warnings
 
 import numpy as np
 import pytest
@@ -13,6 +14,29 @@ from traktor_beatthis.location import unique_match
 
 def run(*args):
     return cli.main(list(map(str, args)))
+
+
+def test_detect_only_filters_torchaudio_migration_notice():
+    notice = (
+        "In 2.9, this function's implementation will be changed to use "
+        "torchaudio.load_with_torchcodec` under the hood."
+    )
+
+    def model(_):
+        for message in (notice, "Decoder issue"):
+            warnings.warn_explicit(
+                message, UserWarning, "utils.py", 213, module="torchaudio._backend.utils"
+            )
+        warnings.warn(notice, UserWarning, stacklevel=1)
+        return [], []
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        cli.detect("song.flac", model)
+        warnings.warn_explicit(
+            notice, UserWarning, "utils.py", 213, module="torchaudio._backend.utils"
+        )
+    assert [str(w.message) for w in seen] == ["Decoder issue", notice, notice]
 
 
 @pytest.fixture

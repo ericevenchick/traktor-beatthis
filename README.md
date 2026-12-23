@@ -9,6 +9,22 @@ replacement are disabled.** The click-only proof writes a new candidate.
 No audio tag writes. See [capture protocol and
 requested samples](docs/traktor-format.md) and [test results](docs/validation.md).
 
+## Install with uv
+
+With [uv](https://docs.astral.sh/uv/) and Git installed, run:
+
+```sh
+uv tool install --python 3.11 git+https://github.com/ericevenchick/traktor-beatthis.git
+traktor-beatthis --help
+```
+
+If the command isn't on your PATH, run `uv tool update-shell` and open
+a new terminal. The installed command works from any directory. Omit
+`uv run` from the CLI examples below when using the installed tool.
+
+To update from GitHub, run `uv tool upgrade traktor-beatthis`.
+To remove it, run `uv tool uninstall traktor-beatthis`.
+
 ## Select one song on macOS
 
 Quit Traktor. Choose **one** command, using a literal path or a quoted

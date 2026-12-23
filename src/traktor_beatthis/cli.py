@@ -37,10 +37,12 @@ def detect(path, model=None):
     return list(map(float, beats)), list(map(float, downbeats))
 
 
-def make_plan(source, beats, downbeats, target_ms, model, bridge=None, *, auto=True):
+def make_plan(
+    source, beats, downbeats, target_ms, model, *, auto=True, legacy_bridge=None
+):
     options = {"target_ms": target_ms, "min_segment": 4, "meter": "4/4"}
     schema = 1
-    if bridge is None:
+    if legacy_bridge is None:
         result = fit(beats, downbeats, source["duration"], target_ms)
         if auto and result["status"] == "review":
             duration = source["duration"]
@@ -58,8 +60,11 @@ def make_plan(source, beats, downbeats, target_ms, model, bridge=None, *, auto=T
                     options["automatic_bridges"] = bridges
                     schema = 3
     else:
-        result = bridge_fit(beats, downbeats, source["duration"], target_ms, bridge)
-        options["bridge"] = bridge
+        # Reproduce schema 2 for validation of previously saved previews only.
+        result = bridge_fit(
+            beats, downbeats, source["duration"], target_ms, legacy_bridge
+        )
+        options["bridge"] = legacy_bridge
         schema = 2
     packages = {
         name: version(name)
@@ -132,7 +137,7 @@ def load(path):
         data["downbeats"],
         data["options"]["target_ms"],
         data["model"],
-        data["options"]["bridge"] if data["schema"] == 2 else None,
+        legacy_bridge=data["options"]["bridge"] if data["schema"] == 2 else None,
         auto=data["schema"] == 3,
     )
     expected["packages"] = data["packages"]
@@ -328,7 +333,6 @@ def run(args):
             raw["downbeats"],
             args.target_ms,
             raw.get("model", "fixture"),
-            args.bridge,
             auto=not args.no_auto,
         )
         if "schema" in raw:
@@ -403,18 +407,10 @@ def main(argv=None):
                 type=Path,
                 help="Also render the refitted grid as FLAC or WAV",
             )
-            mode = p.add_mutually_exclusive_group()
-            mode.add_argument(
+            p.add_argument(
                 "--no-auto",
                 action="store_true",
                 help="Refit without automatic timing corrections",
-            )
-            mode.add_argument(
-                "--bridge",
-                type=float,
-                nargs=2,
-                metavar=("START", "END"),
-                help="Preview inferred whole bars between detected downbeats in seconds; always review",
             )
         if name == "export":
             p.add_argument("--collection", type=Path, required=True)

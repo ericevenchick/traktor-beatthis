@@ -46,9 +46,27 @@ def test_truth(song, tmp_path, extension):
     assert run("fixture", "--out", song.parent) == 1
 
 
-def test_bridge_review_and_preview(song, tmp_path):
+def test_no_manual_bridge(song, tmp_path):
+    out = tmp_path / "manual.json"
+    assert run("refit", song, "--bridge", "5", "13", "--out", out) == 1
+    assert not out.exists()
+
+
+def test_legacy_bridge_review_and_preview(song, tmp_path):
     out = tmp_path / "bridged.json"
-    assert run("refit", song, "--bridge", "5", "13", "--out", out) == 2
+    raw = cli.load(song)
+    legacy = cli.make_plan(
+        raw["source"],
+        raw["beats"],
+        raw["downbeats"],
+        20.0,
+        raw["model"],
+        legacy_bridge=[5.0, 13.0],
+    )
+    cli.save(out, legacy)
+    refit = tmp_path / "refit.json"
+    assert run("refit", out, "--out", refit) == 0
+    assert cli.load(refit) == raw
     data = cli.load(out)
     assert data["schema"] == 2 and data["beats"] == cli.read(song)["beats"]
     assert data["downbeats"] == cli.read(song)["downbeats"]

@@ -141,24 +141,10 @@ Each inferred passage is printed and recorded in `options.automatic_bridges`.
 These plans always return **2 (review)**, even when the files were written
 successfully. Compare with `refit --no-auto` to disable the filter.
 
-### Optional manual override
+Older schema 2 plans still work with `preview`. Refitting them runs the
+automatic filter on the original detections.
 
-If the detector switches to subdivisions or misses beats during a short
-passage, choose two **detected downbeat times in seconds** bracketing it:
-
-```sh
-traktor-beatthis refit song.json --bridge 5.0 13.0 --out alternate.json
-traktor-beatthis preview alternate.json --click-out alternate.flac
-```
-
-Replace the example times with your own. Both commands intentionally
-return 2 for review. Run them separately. Each side needs two stable bars
-that independently predict the same whole-bar count (one to eight bars).
-The preview uses a straight line between those downbeats. A real offbeat
-or meter change may sound worse with this assumption. Listen before,
-during and after the passage. No audio is warped.
-
-Schemas 2 (manual) and 3 (automatic) retain the original `beats` and `downbeats`. `accepted`,
+Schemas 2 and 3 retain the original `beats` and `downbeats`. `accepted`,
 `excluded` and `aligned_downbeats` refer to raw indices. Anchors use
 the proposed beat count; `grid_to_raw` maps each proposed beat back to
 the detector or `null` for inferred clicks. Errors exclude the interior

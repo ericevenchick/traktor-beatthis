@@ -71,6 +71,40 @@ def test_unrecognized_lock_identifies_field():
         adapter.proof(BASE.replace(b"<INFO ", b'<INFO GRID_LOCK="yes" '))
 
 
+def edge_plan(beats, down):
+    return cli.make_plan({"duration": 40}, beats, down, 20.0, cli.MODEL)
+
+
+def test_clean_pickup_keeps_original_time():
+    beats = [i * 0.5 for i in range(31)] + [15.5 + i * 0.48 for i in range(33)]
+    plan = edge_plan(beats, beats[3::4])
+    sections = adapter.install_sections(plan)
+    assert sections[0] == pytest.approx((1.5, 120))
+    assert sections[1] == pytest.approx((15.5, 125))
+    assert plan["anchors"][0] == [0, 0]
+
+
+def test_conflicting_edge_detections_and_late_outlier():
+    beats = [i * 0.5 for i in range(31)] + [15.5 + i * 0.54 for i in range(33)]
+    down = [beats[i] for i in [0, 3, 4, *range(7, 60, 4), 62]]
+    beats[61] += 0.1
+    plan = edge_plan(beats, down)
+    assert plan["residual_ms"]["max"] > 40
+    sections = adapter.install_sections(plan)
+    assert sections[0][0] == 3.5
+    assert all(time < beats[59] for time, _ in sections)
+
+
+def test_interior_error_still_blocks_install():
+    beats = [i * 0.5 for i in range(32)] + [16 + i * 0.48 for i in range(32)]
+    down = beats[3::4]
+    with pytest.raises(adapter.Skip, match="phase"):
+        adapter.install_sections(edge_plan(beats, down[:5] + down[6:]))
+    beats[25] += 0.1
+    with pytest.raises(adapter.Skip, match="40 ms"):
+        adapter.install_sections(edge_plan(beats, down))
+
+
 def test_transaction(tmp_path, monkeypatch):
     path = tmp_path / "collection.nml"
     path.write_bytes(BASE)

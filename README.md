@@ -47,11 +47,14 @@ With multiple Traktor versions or custom storage, add `--collection
 `~/Documents/Native Instruments/Traktor 4.*/collection.nml` is required.
 
 Tracks without a marker, lock indications, custom marker names, unknown
-grid fields or shared slots are skipped. Steady fits, pickups, unresolved
-beat-count or phase warnings and errors over 40 ms outside inferred
-sections also stop installation. **A review status can still be installed**
-when the only warnings are automatic corrections, isolated outliers or
-residuals within that limit. Check the final `Installed` or `Skipped`
+grid fields or shared slots are skipped. Steady fits, unresolved beat-count
+problems, interior phase conflicts and interior errors over 40 ms outside
+inferred sections also stop installation. **A review status can still be
+installed.** For pickups or uncertain edges the installer can omit up to
+eight beats at either end, requiring two consecutive bars at each adjusted
+boundary. Analysis and preview retain the pickups. Check the printed
+supported range: Traktor may extend the first or last tempo beyond it.
+Check the final `Installed` or `Skipped`
 message. The backup covers the whole NML file only, excluding tags and
 caches. Keep other writers closed throughout.
 

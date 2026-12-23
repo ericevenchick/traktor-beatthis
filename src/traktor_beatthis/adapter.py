@@ -2,14 +2,98 @@
 
 import re
 from copy import deepcopy
+from itertools import pairwise
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
+from .grid import reconstruct
 from .location import unique_match
 
 
 class Skip(ValueError):
     """Preserve the user's existing grid and explain why."""
+
+
+def install_sections(plan):
+    """Keep the fitted timeline, starting on a supported one after a pickup."""
+    if not plan["bpms"]:
+        raise Skip("No supported grid")
+    grid = reconstruct(plan["anchors"])
+    mapping = plan.get("grid_to_raw", range(len(grid)))
+    aligned = set(plan["aligned_downbeats"])
+    down = [i for i, raw in enumerate(mapping) if raw in aligned]
+    last = len(grid) - 1
+    start, end = plan["phase"], last
+    allowed = ("Isolated timing outlier", "Residual exceeds target", "Listen through ")
+    meter = ("Inconsistent 4/4", "Missing downbeat evidence at track edge")
+    for warning in plan["warnings"]:
+        reason = warning["reason"]
+        if reason.startswith(allowed):
+            continue
+        if not reason.startswith(meter):
+            raise Skip(f"Unresolved timing at {warning['seconds']:.3f} s: {reason}")
+        # A conflict at the first good downbeat can refer to its predecessor.
+        # Require two complete, consecutive measures on the retained side.
+        time = warning["seconds"]
+        if time <= grid[min(8, last)] + 0.04:
+            start = max(
+                start,
+                next((i for i in down if plan["beats"][mapping[i]] >= time), last),
+            )
+        elif time >= grid[max(0, last - 8)] - 0.04:
+            end = min(
+                end,
+                next(
+                    (i for i in reversed(down) if plan["beats"][mapping[i]] < time), 0
+                ),
+            )
+        else:
+            raise Skip(f"Unresolved downbeat phase at {time:.3f} s")
+
+    for i, raw in enumerate(mapping):
+        if raw is None or abs(grid[i] - plan["beats"][raw]) <= 0.040000001:
+            continue
+        if i < 8:
+            start = max(start, i + 1)
+        elif i > last - 8:
+            end = min(end, i - 1)
+        else:
+            raise Skip(f"Timing error exceeds 40 ms at {plan['beats'][raw]:.3f} s")
+
+    def supported(i, step):
+        return (i - plan["phase"]) % 4 == 0 and all(
+            i + k * step in down for k in range(3)
+        )
+
+    if start or end != last:
+        if start:
+            start = next((i for i in down if start <= i <= 8 and supported(i, 4)), last)
+        if end != last:
+            end = next(
+                (
+                    i
+                    for i in reversed(down)
+                    if last - 8 <= i <= end and supported(i, -4)
+                ),
+                0,
+            )
+        if end - start < 16:
+            raise Skip("Insufficient stable bars to resolve track edges")
+        print(
+            f"Supported grid: {grid[start]:.3f}–{grid[end]:.3f} s. "
+            "Check timing outside this range in Traktor."
+        )
+
+    sections = []
+    for ((a, _), (b, _)), bpm in zip(
+        pairwise(plan["anchors"]), plan["bpms"], strict=True
+    ):
+        if b <= start or a >= end:
+            continue
+        sections.append((float(grid[max(a, start)]), bpm))
+    if len({round(bpm, 6) for _, bpm in sections}) < 2:
+        raise Skip("Steady tempo fits; preserving the existing grid")
+    return sections
 
 
 def entries(data):

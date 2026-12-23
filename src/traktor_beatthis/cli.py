@@ -268,18 +268,7 @@ def prepare(args):
     if not args.replace_grid:
         print("Analysis only; collection unchanged")
         return 0 if plan["status"] == "ready" else 2
-    if not plan["bpms"]:
-        raise adapter.Skip("No supported grid")
-    if len({round(bpm, 6) for bpm in plan["bpms"]}) == 1:
-        raise adapter.Skip("Steady tempo fits; preserving the existing grid")
-    if plan["phase"] != 0:
-        raise adapter.Skip("Pickup detected; grid must start on a downbeat")
-    allowed = ("Isolated timing outlier", "Residual exceeds target", "Listen through ")
-    if any(not w["reason"].startswith(allowed) for w in plan["warnings"]):
-        raise adapter.Skip("Unresolved beat count or phase; cannot install this plan")
-    if plan["residual_ms"]["max"] > 40:
-        raise adapter.Skip("Timing error exceeds 40 ms outside inferred passages")
-    sections = [(s, bpm) for (_, s), bpm in zip(plan["anchors"], plan["bpms"])]
+    sections = adapter.install_sections(plan)
     proposed = adapter.candidate(original, index, sections, args.replace_grid)
     if proposed == original:
         raise adapter.Skip("Grid already matches; no changes needed")

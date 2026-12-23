@@ -1,4 +1,4 @@
-# Traktor Pro 4: unverified, no enabled layouts
+# Traktor Pro 4: experimental NML v20 updates, reload unverified
 
 ## Observed NML v20 (read-only)
 
@@ -152,7 +152,7 @@ fails, isolate additional state one file at a time from fresh profiles.
 Keep export disabled until repeatable. Roll back by discarding the test
 profile and restoring the untouched baseline snapshot and its audio copy.
 
-## Closed collection transaction (interactive test only)
+## Closed collection transaction (single FLAC with `--replace-grid`)
 
 Only the track TEMPO BPM attribute and unassigned, recognized grid cues
 are eligible for changes. Byte spans are patched and checked against an

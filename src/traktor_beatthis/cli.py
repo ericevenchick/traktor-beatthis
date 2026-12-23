@@ -15,9 +15,6 @@ from .nml import read_grids
 
 MODEL = {"checkpoint_path": "final0", "device": "cpu", "dbn": False}
 
-# Add a build/layout verifier only after a clean-profile round trip.
-VERIFIERS = ()
-
 
 def load_model():
     from beat_this.inference import Audio2Beats
@@ -253,53 +250,30 @@ def bulk(args):
 def prepare(args):
     audio = select_one(args.input)
     print(f"Selected only: {audio}")
-    collection.require_closed()
-    path = args.collection or collection.default_collection()
-    original = collection.snapshot(path)
-    tracks = adapter.entries(original)
-    index = adapter.match(tracks, collection.mac_location(audio))
-    old = adapter.replaceable(tracks[index], args.replace_grid)
+    if args.replace_grid:
+        collection.require_closed()
+        path = (args.collection or collection.default_collection()).absolute()
+        if path.name.lower() != "collection.nml":
+            raise ValueError("Select the closed Traktor profile's collection.nml")
+        original = collection.snapshot(path)
+        tracks = adapter.entries(original)
+        index = adapter.match(tracks, collection.mac_location(audio))
+        old = adapter.replaceable(tracks[index], args.replace_grid)
+        print(f"Collection: {path} ({len(tracks)} tracks)")
     source = describe(audio)
     beats, downbeats = detect(source["path"])
     plan = make_plan(source, beats, downbeats, args.target_ms, MODEL)
     check_source(plan)
-    output = run_folder() / "plan.json"
-    save(output, plan)
-    print(f"Plan: {output}")
     summary(plan)
-    if plan["status"] != "ready":
-        raise adapter.Skip("Review required; collection unchanged")
-    if len(plan["bpms"]) == 1:
+    if not args.replace_grid:
+        print("Analysis only; collection unchanged")
+        return 0 if plan["status"] == "ready" else 2
+    if not plan["bpms"]:
+        raise adapter.Skip("No supported grid")
+    if len({round(bpm, 6) for bpm in plan["bpms"]}) == 1:
         raise adapter.Skip("Steady tempo fits; preserving the existing grid")
-    sections = [(start, bpm) for (_, start), bpm in zip(plan["anchors"], plan["bpms"])]
-    proposed = adapter.candidate(original, index, sections, args.replace_grid)
-    if proposed == original:
-        raise adapter.Skip("Grid already matches; no changes needed")
-    print(f"Entry {index + 1}: {len(old)} → {len(sections)} proposed markers")
-    if not any(verify(original, plan, proposed) for verify in VERIFIERS):
-        raise ValueError(
-            "Unverified Traktor reload; plan saved, collection unchanged. See docs/traktor-format.md"
-        )
-    collection.install(path, original, proposed, lambda: check_source(plan))
-    return 0
-
-
-def test_install(args):
-    """Interactive single-track reload experiment; never used by bulk or export."""
-    collection.require_closed()
-    path = (args.collection or collection.default_collection()).absolute()
-    if path.name.lower() != "collection.nml":
-        raise ValueError("Select the closed Traktor profile's collection.nml")
-    original = collection.snapshot(path)
-    tracks = adapter.entries(original)
-    plan = load(args.input)
-    audio = Path(plan["source"]["path"])
-    index = adapter.match(tracks, collection.mac_location(audio))
-    old = adapter.replaceable(tracks[index], args.replace_grid)
-    print(f"Collection: {path} ({len(tracks)} tracks)\nSelected: {audio}")
-    summary(plan)
-    if len(plan["bpms"]) < 2 or plan["phase"] != 0:
-        raise adapter.Skip("Test requires a variable grid starting on a downbeat")
+    if plan["phase"] != 0:
+        raise adapter.Skip("Pickup detected; grid must start on a downbeat")
     allowed = ("Isolated timing outlier", "Residual exceeds target", "Listen through ")
     if any(not w["reason"].startswith(allowed) for w in plan["warnings"]):
         raise adapter.Skip("Unresolved beat count or phase; cannot install this plan")
@@ -314,16 +288,6 @@ def test_install(args):
         "Experimental: Traktor reload and bar phase unverified.\n"
         "This will back up and replace the entire collection.nml. Keep Traktor closed."
     )
-    if not sys.stdin.isatty():
-        raise adapter.Skip("Interactive confirmation required")
-    try:
-        answer = input(
-            "After listening and checking the paths, type INSTALL to approve this grid: "
-        )
-    except EOFError:
-        answer = ""
-    if answer != "INSTALL":
-        raise adapter.Skip("Cancelled; collection unchanged")
     collection.install(path, original, proposed, lambda: check_source(plan))
     print(
         "Installed. Reopen Traktor without reanalysis and verify after a second launch."
@@ -332,8 +296,6 @@ def test_install(args):
 
 
 def run(args):
-    if args.command == "test-install":
-        return test_install(args)
     if args.command == "bulk":
         return bulk(args)
     if args.command == "prepare":
@@ -440,19 +402,18 @@ def main(argv=None):
     batch.add_argument("--target-ms", type=float, default=20.0)
     batch.add_argument("--out", type=Path, help="New results directory")
     prepare_parser = commands.add_parser(
-        "prepare", help="Mac: analyze and check a proposed update (installation gated)"
+        "prepare",
+        allow_abbrev=False,
+        help="Analyze one FLAC; optionally update its Traktor grid on macOS",
     )
     prepare_parser.add_argument("input", type=Path)
     prepare_parser.add_argument("--collection", type=Path)
     prepare_parser.add_argument("--target-ms", type=float, default=20.0)
-    prepare_parser.add_argument("--replace-grid", action="store_true")
-    trial = commands.add_parser(
-        "test-install",
-        help="Experimental: back up and replace a closed collection after interactive review",
+    prepare_parser.add_argument(
+        "--replace-grid",
+        action="store_true",
+        help="Experimental: back up the closed collection and update this grid without prompting",
     )
-    trial.add_argument("input", type=Path, help="Saved plan JSON")
-    trial.add_argument("--collection", type=Path)
-    trial.add_argument("--replace-grid", action="store_true", required=True)
     proof = commands.add_parser(
         "proof", help="Create a test candidate only for an isolated click.flac baseline"
     )

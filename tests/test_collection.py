@@ -119,8 +119,12 @@ def test_one_command(tmp_path, monkeypatch, capsys):
         lambda _: ("Mac", "/Music/Various Artists/click.flac"),
     )
     args = [str(tmp_path / "click.flac")]
-    monkeypatch.setattr(cli, "detect", lambda _: pytest.fail("unselected analysis"))
-    assert cli.main(args) == 2
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Unexpected prompt"))
+    monkeypatch.setattr(cli, "detect", lambda _: (data["beats"], data["downbeats"]))
+    assert cli.main(args) == 0
+    assert "Analysis only" in capsys.readouterr().out
+    assert cli.main([*args, "--replace"]) == 1
+    assert path.read_bytes() == BASE and not list(tmp_path.glob("*.bak"))
     args.append("--replace-grid")
     monkeypatch.setattr(
         cli, "detect", lambda _: (data["beats"][:16], data["downbeats"][:4])
@@ -128,21 +132,19 @@ def test_one_command(tmp_path, monkeypatch, capsys):
     assert cli.main(args) == 2
     assert "Steady tempo" in capsys.readouterr().err
     monkeypatch.setattr(cli, "detect", lambda _: (data["beats"], data["downbeats"]))
-    assert cli.main(args) == 1
-    assert "Unverified" in capsys.readouterr().err
     assert path.read_bytes() == BASE and not list(tmp_path.glob("*.bak"))
-    # Exercise the future verified path only on a throwaway file.
-    monkeypatch.setattr(cli, "VERIFIERS", (lambda *_: True,))
     assert cli.main(args) == 0
     assert path.read_bytes() == adapter.proof(BASE)
     assert next(tmp_path.glob("*.bak")).read_bytes() == BASE
+    assert not (tmp_path / ".traktor-beatthis").exists()
+    assert cli.main(args) == 2
+    assert len(list(tmp_path.glob("*.bak"))) == 1
 
 
-def test_interactive_install(tmp_path, monkeypatch):
+def test_single_track_timing_checks(tmp_path, monkeypatch):
     data = fixture(tmp_path)
     path = tmp_path / "collection.nml"
     path.write_bytes(BASE)
-    plan = tmp_path / "fresh.json"
     monkeypatch.setattr(collection, "default_collection", lambda: path)
     monkeypatch.setattr(collection, "require_closed", lambda: None)
     monkeypatch.setattr(
@@ -150,32 +152,22 @@ def test_interactive_install(tmp_path, monkeypatch):
         "mac_location",
         lambda _: ("Mac", "/Music/Various Artists/click.flac"),
     )
-    args = ["test-install", str(plan), "--replace-grid"]
-    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: "INSTALL")
+    args = [str(tmp_path / "click.flac"), "--replace-grid"]
     bad = data["beats"].copy()
     bad.pop(20)
-    cli.save(
-        plan, cli.make_plan(data["source"], bad, data["downbeats"], 20.0, cli.MODEL)
-    )
-    assert cli.main(args) == 2
-    plan.unlink()
-    cli.save(
-        plan,
-        cli.make_plan(
-            data["source"],
-            data["beats"],
-            data["downbeats"],
-            20.0,
-            cli.MODEL,
-            legacy_bridge=[5.0, 13.0],
-        ),
-    )
-    monkeypatch.setattr("builtins.input", lambda _: "no")
+    monkeypatch.setattr(cli, "detect", lambda _: (bad, data["downbeats"]))
     assert cli.main(args) == 2
     assert path.read_bytes() == BASE and not list(tmp_path.glob("*.bak"))
-    monkeypatch.setattr("builtins.input", lambda _: "INSTALL")
+    # Spurious subdivisions inside a stable section are automatically repaired.
+    beats = data["beats"].copy()
+    beats[9:16] = [5.25, 5.5, 5.75, 6.25, 6.75, 7.25, 7.75, 8.25, 8.5, 8.75]
+    down = data["downbeats"].copy()
+    down[3] = 7.25
+    monkeypatch.setattr(cli, "detect", lambda _: (beats, down))
     assert cli.main(args) == 0
+    assert (1, [(1, 120), (5, 120), (9, 120), (17, 128), (32, 120)]) == next(
+        read_grids(path)
+    )
     assert next(tmp_path.glob("*.bak")).read_bytes() == BASE
     assert cli.main(args) == 2
     assert len(list(tmp_path.glob("*.bak"))) == 1

@@ -33,9 +33,9 @@ checked for Apple Silicon; macOS execution unrun.
   An in-memory candidate was constructed on the matching entry; the
   uploaded collection was not changed. Synthetic tests cover selection,
   marker preservation, lock and slot refusals, idempotence, isolated proof,
-  backup verification and interruption. Only `test-install` allows an
-  interactive replacement. Automatic installation is disabled pending
-  controlled reload, lock, phase and playback evidence on macOS.
+  backup verification and interruption. Single-track `--replace-grid`
+  updates run without a prompt. Controlled reload, lock, phase and
+  playback checks on macOS remain outstanding.
 
 ## Upstream review
 

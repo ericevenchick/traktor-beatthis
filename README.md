@@ -4,9 +4,8 @@ Make a 4/4 tempo map for one FLAC, inspect the timing, and listen to
 the proposed grid over the original audio. Python 3.11, uv, CPU. Target:
 Apple Silicon macOS; developed on Linux.
 
-**Traktor Pro 4 reload is unverified. General export and automatic
-replacement are disabled.** The experimental `test-install` command
-can replace a closed collection after interactive confirmation.
+**Traktor Pro 4 reload is unverified.** On macOS, `--replace-grid` authorizes
+an experimental single-track update without a confirmation prompt.
 No audio tag writes. See [capture protocol and
 requested samples](docs/traktor-format.md) and [test results](docs/validation.md).
 
@@ -28,13 +27,17 @@ To remove it, run `uv tool uninstall traktor-beatthis`.
 
 ## Select one song on macOS
 
-Quit Traktor. Choose **one** command, using a literal path or a quoted
-filesystem pattern. The track must already be in the collection.
+Quit Traktor completely. From the album directory run:
 
 ```sh
-uv run traktor-beatthis "$HOME/Music/Dead Disco.flac" --replace-grid
-uv run traktor-beatthis "$HOME/Music/Metric/*Dead Disco*.flac" --replace-grid
+traktor-beatthis "*Dead Disco.flac" --replace-grid
 ```
+
+Use the original FLAC already in the collection. This command analyzes
+the track, verifies a timestamped backup, then atomically replaces
+`collection.nml` with the selected track's grid updated. No JSON file
+or prompt. Omit `--replace-grid` for analysis only, without opening the
+collection. Use `analyze --out` if you want a saved plan.
 
 Only the selected FLAC goes through inference. Zero or multiple matches
 stop before analysis in single-song mode. Exact
@@ -43,32 +46,14 @@ With multiple Traktor versions or custom storage, add `--collection
 "/path/to/collection.nml"`. Otherwise exactly one
 `~/Documents/Native Instruments/Traktor 4.*/collection.nml` is required.
 
-`--replace-grid` explicitly selects an existing grid for replacement.
-Without it existing grids are skipped before inference. Tracks without a
-marker, lock indications, custom marker names, unknown grid fields or
-shared slots are skipped. After inference, a steady fit or a review result
-also stops the update. This does not guarantee detection of every steady
-song. Plans are saved under `~/.traktor-beatthis/run-*/plan.json`.
-
-The ordinary command stops after in-memory checks, even for a ready map.
-
-## Experimental one-track reload test (macOS)
-
-Prefer a disposable profile. Listen to the preview first, then quit
-Traktor completely and keep other writers closed:
-
-```sh
-traktor-beatthis test-install fresh.json --replace-grid
-```
-
-Verify the printed collection, original FLAC and warnings. Type `INSTALL`
-only if you approve the timing, including any inferred sections. This
-authorizes a one-track experiment with an unverified layout. It backs up
-and replaces the **whole NML file**. The backup does not include FLAC tags
-or caches. This command requires a unique location and a replaceable grid.
-It rejects unresolved phase or beat-count warnings, pickups, steady grids
-and errors over 40 ms outside inferred sections. That limit is a
-precaution, not a guarantee of musical accuracy.
+Tracks without a marker, lock indications, custom marker names, unknown
+grid fields or shared slots are skipped. Steady fits, pickups, unresolved
+beat-count or phase warnings and errors over 40 ms outside inferred
+sections also stop installation. **A review status can still be installed**
+when the only warnings are automatic corrections, isolated outliers or
+residuals within that limit. Check the final `Installed` or `Skipped`
+message. The backup covers the whole NML file only, excluding tags and
+caches. Keep other writers closed throughout.
 
 Reopen without reanalysis; verify tempo, downbeats, cues and loops, then
 quit and reopen again. To roll back, quit Traktor and restore the printed

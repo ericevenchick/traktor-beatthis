@@ -14,20 +14,34 @@ class Skip(ValueError):
     """Preserve the user's existing grid and explain why."""
 
 
+def half_bar_only(plan, mapping, down):
+    """Require continuous observed beats and two sustained 4/4 interpretations."""
+    if None in mapping or not down:
+        return False
+    if down[0] >= 4 or len(mapping) - down[-1] > 4:
+        return False
+    if any((i - plan["phase"]) % 2 for i in down):
+        return False
+    # A two-beat shift shortens or lengthens a four-beat label interval
+    # by two. A missing full bar or an odd offset still blocks installation.
+    if any(b - a not in (2, 4, 6) for a, b in pairwise(down)):
+        return False
+    times = plan["beats"]
+    intervals = [times[b] - times[a] for a, b in pairwise(mapping)]
+    return all(max(a, b) <= 1.25 * min(a, b) for a, b in pairwise(intervals))
+
+
 def install_sections(plan):
-    """Keep the fitted timeline, starting on a supported one after a pickup."""
+    """Keep the fitted beat timeline even if bar labels differ by half a bar."""
     if not plan["bpms"]:
         raise Skip("No supported grid")
-    conflicts = phase_conflicts(plan)
-    if conflicts:
-        start, end = max(conflicts, key=lambda span: span[1] - span[0])
-        raise Skip(
-            f"Bar phase unresolved; longest two-beat disagreement: {start:.3f}–{end:.3f} s"
-        )
     grid = reconstruct(plan["anchors"])
     mapping = plan.get("grid_to_raw", range(len(grid)))
     aligned = set(plan["aligned_downbeats"])
     down = [i for i, raw in enumerate(mapping) if raw in aligned]
+    conflicts = phase_conflicts(plan)
+    if conflicts and not half_bar_only(plan, mapping, down):
+        raise Skip("Bar phase unresolved; insufficient evidence of a continuous pulse")
     last = len(grid) - 1
     start, end = plan["phase"], last
     allowed = (
@@ -40,6 +54,8 @@ def install_sections(plan):
     for warning in plan["warnings"]:
         reason = warning["reason"]
         if reason.startswith(allowed):
+            continue
+        if conflicts and reason.startswith("Inconsistent 4/4"):
             continue
         if not reason.startswith(meter):
             raise Skip(f"Unresolved timing at {warning['seconds']:.3f} s: {reason}")
@@ -64,6 +80,10 @@ def install_sections(plan):
     for i, raw in enumerate(mapping):
         if raw is None or abs(grid[i] - plan["beats"][raw]) <= 0.040000001:
             continue
+        if conflicts:
+            raise Skip(
+                f"Half-bar disagreement with timing error over 40 ms at {plan['beats'][raw]:.3f} s"
+            )
         if i < 8:
             start = max(start, i + 1)
         elif i > last - 8:
@@ -77,7 +97,7 @@ def install_sections(plan):
         )
 
     if start or end != last:
-        if start:
+        if start and not conflicts:
             start = next((i for i in down if start <= i <= 8 and supported(i, 4)), last)
         if end != last:
             end = next(
@@ -104,6 +124,10 @@ def install_sections(plan):
         sections.append((float(grid[max(a, start)]), bpm))
     if len({round(bpm, 6) for _, bpm in sections}) < 2:
         raise Skip("Steady tempo fits; preserving the existing grid")
+    if conflicts:
+        print(
+            "Warning: preserving the continuous beat pulse. Bar accents may be two beats off; check phrase alignment."
+        )
     return sections
 
 

@@ -118,7 +118,34 @@ def test_phase_disagreement_is_separate_from_pulse(tmp_path, capsys):
     cli.summary(plan)
     text = capsys.readouterr().out
     assert "33.000–59.000" in text and text.count("Inconsistent 4/4") == 0
-    with pytest.raises(adapter.Skip, match="Bar phase unresolved"):
+    with pytest.raises(adapter.Skip, match="Steady tempo"):
+        adapter.install_sections(plan)
+
+
+def test_half_bar_conflict_keeps_tempo_and_pickup(capsys):
+    beats = [i * 0.5 for i in range(63)] + [31.5 + i * 0.48 for i in range(58)]
+    down = beats[1:18:4] + beats[19:32:2] + beats[35:96:4] + beats[97::4]
+    plan = cli.make_plan({"duration": 60}, beats, down, 20.0, cli.MODEL)
+    assert plan["phase"] == 3 and plan["status"] == "review"
+    sections = adapter.install_sections(plan)
+    assert sections[0] == pytest.approx((1.5, 120))
+    assert sections[1] == pytest.approx((31.5, 125))
+    assert "two beats off" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("problem", ["gap", "odd", "timing"])
+def test_half_bar_warning_does_not_mask_other_problems(problem):
+    beats = [i * 0.5 for i in range(64)] + [32 + i * 0.48 for i in range(56)]
+    down = beats[:64:4] + beats[66::4]
+    if problem == "gap":
+        down.pop(5)
+    elif problem == "odd":
+        down[5] = beats[21]
+    else:
+        beats[21] += 0.05
+    plan = cli.make_plan({"duration": 60}, beats, down, 20.0, cli.MODEL)
+    assert phase_conflicts(plan)
+    with pytest.raises(adapter.Skip):
         adapter.install_sections(plan)
 
 

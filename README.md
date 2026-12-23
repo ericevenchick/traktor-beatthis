@@ -48,7 +48,7 @@ With multiple Traktor versions or custom storage, add `--collection
 
 Tracks without a marker, lock indications, custom marker names, unknown
 grid fields or shared slots are skipped. Steady fits, unresolved beat-count
-problems, interior phase conflicts and interior errors over 40 ms outside
+problems, unresolved phase conflicts and interior errors over 40 ms outside
 inferred sections also stop installation. **A review status can still be
 installed.** For pickups or uncertain edges the installer can omit up to
 eight beats at either end, requiring two consecutive bars at each adjusted
@@ -170,8 +170,13 @@ support. Schema 4 records these raw indices in `options.duplicate_indices`.
 Residuals omit those duplicates. The original timestamps stay available.
 
 Long runs of downbeat labels two beats away from the proposed one are
-reported as ranges. A steady pulse alone cannot resolve this disagreement;
-the installer skips the track. Listen to the accented clicks in those ranges.
+reported as ranges. `--replace-grid` can keep the continuous pulse when
+the two interpretations differ only by half a bar, with no inferred beats,
+abrupt interval jumps or timing errors over 40 ms. It retains the fitted
+bar count throughout, projecting the dominant phase back to the first
+supported bar. This preserves beat timing but the one may land on three.
+Check phrase alignment by ear. Odd shifts and gaps in bar evidence still
+block this exception.
 
 Schemas 2–4 retain the original `beats` and `downbeats`. `accepted`,
 `excluded` and `aligned_downbeats` refer to raw indices. Anchors use

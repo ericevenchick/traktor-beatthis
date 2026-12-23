@@ -51,10 +51,10 @@ def describe(path):
     }
 
 
-def clicks(audio, sr, samples, phase):
+def clicks(audio, sr, samples, phase, gain=1.0):
     t = np.arange(round(0.035 * sr)) / sr
     tones = [
-        amp * np.cos(2 * np.pi * hz * t) * np.exp(-125 * t)
+        gain * amp * np.cos(2 * np.pi * hz * t) * np.exp(-125 * t)
         for amp, hz in [(0.23, 940), (0.38, 1760)]
     ]
     for i, start in enumerate(samples):
@@ -91,7 +91,7 @@ def fixture(folder):
     return data
 
 
-def render(plan, grid, out):
+def render(plan, grid, out, click_db=0.0):
     audio_format = out.suffix[1:].upper()
     if audio_format not in {"FLAC", "WAV"}:
         raise ValueError("Choose a .flac or .wav click preview")
@@ -100,6 +100,12 @@ def render(plan, grid, out):
     with publish(out) as tmp:
         signal, sr = sf.read(plan["source"]["path"], always_2d=True)
         signal *= 0.55
-        clicks(signal, sr, np.rint(grid * sr).astype(int), plan["phase"])
+        clicks(
+            signal,
+            sr,
+            np.rint(grid * sr).astype(int),
+            plan["phase"],
+            10 ** (click_db / 20),
+        )
         signal /= max(1, np.max(np.abs(signal)) / 0.95)
         sf.write(tmp, signal, sr, format=audio_format, subtype="PCM_24")

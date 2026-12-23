@@ -104,6 +104,15 @@ uv run traktor-beatthis preview tighter.json
 ```
 
 `--click-out` writes a new 24-bit `.flac` or `.wav` with audible clicks.
+Use `--click-db +3` for slightly louder clicks on `analyze`, `refit` or
+`preview`. The default is 0 dB. Peak protection scales the whole mix
+when needed, preserving the selected click-to-music ratio.
+
+```sh
+traktor-beatthis analyze "Dead Disco.flac" --out fresh.json --click-out fresh.flac --click-db +3
+```
+
+Each preview starts from the original FLAC listed in the plan.
 It does not embed Traktor markers. Supply your own FLAC. Audio stays local.
 SoundFile decodes each FLAC at its original sample rate.
 [Beat This!](https://github.com/CPJKU/beat_this) handles downmixing,

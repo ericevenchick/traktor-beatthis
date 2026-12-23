@@ -313,6 +313,21 @@ def run(args):
         fixture(args.out)
         print(f"Created {args.out}/click.flac and truth.json")
         return 0
+    if args.command in ("analyze", "refit", "preview"):
+        if args.click_db is not None:
+            if not args.click_out:
+                raise ValueError("--click-db requires --click-out")
+            if not -60 <= args.click_db <= 24:
+                raise ValueError("--click-db must be between -60 and +24 dB")
+        if args.click_out:
+            unused(args.click_out)
+            if args.click_out.suffix.lower() not in (".wav", ".flac"):
+                raise ValueError("Choose a .flac or .wav click preview")
+            if (
+                args.command != "preview"
+                and args.click_out.resolve() == args.out.resolve()
+            ):
+                raise ValueError("Choose separate plan and preview outputs")
     if args.command == "analyze":
         source = describe(args.input)
         beats, downbeats = detect(source["path"])
@@ -320,10 +335,6 @@ def run(args):
         check_source(plan)
         save(args.out, plan)
     elif args.command == "refit":
-        if args.click_out:
-            unused(args.click_out)
-            if args.click_out.resolve() == args.out.resolve():
-                raise ValueError("Choose separate plan and preview outputs")
         raw = read(args.input)
         if "schema" in raw:
             validate_evidence(raw)
@@ -342,12 +353,8 @@ def run(args):
         if "schema" in raw:
             plan["packages"] = raw["packages"]
         save(args.out, plan)
-        if args.click_out:
-            render(plan, reconstruct(plan["anchors"]), args.click_out)
     else:
         plan = load(args.input)
-        if args.command == "preview" and args.click_out:
-            render(plan, reconstruct(plan["anchors"]), args.click_out)
         if args.command == "export":
             if plan["status"] != "ready":
                 summary(plan)
@@ -359,6 +366,8 @@ def run(args):
                 "Traktor integration unavailable: no verified flexible-grid layout. "
                 "No collection read or written. See docs/traktor-format.md"
             )
+    if args.click_out:
+        render(plan, reconstruct(plan["anchors"]), args.click_out, args.click_db or 0.0)
     summary(plan)
     return 0 if plan["status"] == "ready" else 2
 
@@ -399,18 +408,22 @@ def main(argv=None):
         p = commands.add_parser(name)
         if name != "fixture":
             p.add_argument("input", type=Path)
-        if name == "preview":
-            p.add_argument("--click-out", type=Path)
-        else:
+        if name != "preview":
             p.add_argument("--out", type=Path, required=True)
         if name in ("analyze", "refit"):
             p.add_argument("--target-ms", type=float, default=20.0)
-        if name == "refit":
+        if name in ("analyze", "refit", "preview"):
             p.add_argument(
                 "--click-out",
                 type=Path,
-                help="Also render the refitted grid as FLAC or WAV",
+                help="Render the proposed grid over the original audio as FLAC or WAV",
             )
+            p.add_argument(
+                "--click-db",
+                type=float,
+                help="Click gain relative to music in dB (default 0; try +3)",
+            )
+        if name == "refit":
             p.add_argument(
                 "--no-auto",
                 action="store_true",

@@ -98,6 +98,34 @@ def test_legacy_bridge_review_and_preview(song, tmp_path):
     assert run("preview", out) == 1
 
 
+def test_click_gain_and_peak_limit(tmp_path, monkeypatch):
+    source = tmp_path / "song.flac"
+    sf.write(source, np.full(80000, 0.25), 8000)
+    t = np.arange(16) * 0.5 + 1
+    monkeypatch.setattr(cli, "detect", lambda _: (t.tolist(), t[::4].tolist()))
+    plan = tmp_path / "fresh.json"
+    mix = tmp_path / "fresh.flac"
+    assert (
+        run("analyze", source, "--out", plan, "--click-out", mix, "--click-db", "+3")
+        == 0
+    )
+    y, sr = sf.read(mix)
+    assert y[0] == pytest.approx(0.55 * 0.25)
+    assert y[sr] - y[0] == pytest.approx(0.38 * 10 ** (3 / 20))
+    loud = tmp_path / "loud.flac"
+    assert run("preview", plan, "--click-out", loud, "--click-db", 12) == 0
+    z, _ = sf.read(loud)
+    assert np.max(abs(z)) == pytest.approx(0.95)
+    assert (z[sr] - z[0]) / z[0] == pytest.approx(
+        0.38 * 10 ** (12 / 20) / (0.55 * 0.25), rel=1e-5
+    )
+    assert run("preview", plan, "--click-db", 3) == 1
+    assert (
+        run("preview", plan, "--click-out", tmp_path / "bad.flac", "--click-db", "nan")
+        == 1
+    )
+
+
 def test_analyze_uses_fit_for_clicks(tmp_path, monkeypatch):
     audio = tmp_path / "source.flac"
     sf.write(audio, np.zeros(8 * 8000), 8000)

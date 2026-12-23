@@ -10,7 +10,17 @@ import soundfile as sf
 
 from . import adapter, collection
 from .audio import describe, fixture, publish, render, save, unused
-from .grid import bridge_fit, detections, find_bridges, fit, fit_bridges, reconstruct
+from .grid import (
+    bridge_fit,
+    detections,
+    duplicate_indices,
+    find_bridges,
+    fit,
+    fit_bridges,
+    phase_conflicts,
+    reconstruct,
+    remap_detections,
+)
 from .nml import read_grids
 
 MODEL = {"checkpoint_path": "final0", "device": "cpu", "dbn": False}
@@ -39,20 +49,35 @@ def detect(path, model=None):
 
 
 def make_plan(
-    source, beats, downbeats, target_ms, model, *, auto=True, legacy_bridge=None
+    source,
+    beats,
+    downbeats,
+    target_ms,
+    model,
+    *,
+    auto=True,
+    legacy_bridge=None,
+    deduplicate=True,
 ):
     options = {"target_ms": target_ms, "min_segment": 4, "meter": "4/4"}
     schema = 1
     if legacy_bridge is None:
-        result = fit(beats, downbeats, source["duration"], target_ms)
-        if auto and result["status"] == "review":
-            duration = source["duration"]
-            bridges = find_bridges(
-                detections(beats, duration), detections(downbeats, duration)
+        duration = source["duration"]
+        raw = detections(beats, duration)
+        down = detections(downbeats, duration)
+        removed = duplicate_indices(raw, down) if auto and deduplicate else []
+        timing = raw
+        if removed:
+            dropped = set(removed)
+            timing = detections(
+                [x for i, x in enumerate(raw) if i not in dropped], duration
             )
+        result = fit(timing, down, duration, target_ms)
+        if auto and result["status"] == "review":
+            bridges = find_bridges(timing, down)
             if bridges:
                 try:
-                    result = fit_bridges(beats, downbeats, duration, target_ms, bridges)
+                    result = fit_bridges(timing, down, duration, target_ms, bridges)
                 except ValueError:
                     # Global phase can disagree even with stable local context.
                     # Keep the original review map and its timing warnings.
@@ -60,6 +85,10 @@ def make_plan(
                 else:
                     options["automatic_bridges"] = bridges
                     schema = 3
+        if removed:
+            options["duplicate_indices"] = removed
+            remap_detections(result, raw, removed)
+            schema = 4
     else:
         # Reproduce schema 2 for validation of previously saved previews only.
         result = bridge_fit(
@@ -104,8 +133,8 @@ def check_source(data):
 
 
 def validate_evidence(data):
-    if type(data.get("schema")) is not int or data["schema"] not in (1, 2, 3):
-        raise ValueError("Unsupported plan schema; expected 1, 2 or 3")
+    if type(data.get("schema")) is not int or data["schema"] not in (1, 2, 3, 4):
+        raise ValueError("Unsupported plan schema; expected 1–4")
     if data["schema"] == 2 and not isinstance(data["options"]["bridge"], list):
         raise ValueError("Missing bridge endpoints")
     check_source(data)
@@ -139,7 +168,8 @@ def load(path):
         data["options"]["target_ms"],
         data["model"],
         legacy_bridge=data["options"]["bridge"] if data["schema"] == 2 else None,
-        auto=data["schema"] == 3,
+        auto=data["schema"] in (3, 4),
+        deduplicate=data["schema"] == 4,
     )
     expected["packages"] = data["packages"]
     if json.dumps(data, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -158,14 +188,30 @@ def summary(plan):
         print(f"{start:10.6f} s  bar {bar + 1}.{beat + 1}  {bpm:.4f} BPM")
     if plan["residual_ms"]:
         print(
-            "Absolute error outside bridge (ms):"
-            if plan["schema"] in (2, 3)
+            "Absolute error vs retained detections (ms):"
+            if plan["schema"] in (2, 3, 4)
             else "Absolute error vs detections (ms):",
             "  ".join(f"{k} {v:.3f}" for k, v in plan["residual_ms"].items()),
         )
     else:
         print("No supported grid; residuals unavailable")
+    conflicts = phase_conflicts(plan)
+    for start, end in conflicts:
+        print(
+            f"{start:.3f}–{end:.3f} s: sustained downbeat disagreement by two beats; verify the one"
+        )
+    phase_times = [
+        w["seconds"]
+        for w in plan["warnings"]
+        if w["reason"].startswith("Inconsistent 4/4")
+    ]
+    if len(phase_times) > 8:
+        print(
+            f"{len(phase_times)} inconsistent downbeat labels; individual times retained in the plan"
+        )
     for warning in plan["warnings"]:
+        if len(phase_times) > 8 and warning["reason"].startswith("Inconsistent 4/4"):
+            continue
         print(f"{warning['seconds']:.3f} s: {warning['reason']}")
 
 

@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from traktor_beatthis import cli
-from traktor_beatthis.grid import reconstruct
+from traktor_beatthis import adapter, cli
+from traktor_beatthis.grid import phase_conflicts, reconstruct
 
 
 def bursts(period, starts):
@@ -76,3 +76,58 @@ def test_refit_old_plan_automatically(tmp_path):
     output.write_text(json.dumps(plan))
     with pytest.raises(ValueError, match="inconsistent"):
         cli.load(output)
+
+
+@pytest.mark.parametrize("extra", [1.92, 2.08])
+def test_close_peak_removal_preserves_evidence(extra, tmp_path):
+    audio = tmp_path / "input.flac"
+    sf.write(audio, np.zeros(20 * 8000), 8000)
+    pulse = np.arange(0.5, 20, 0.5)
+    beats = sorted([*pulse.tolist(), extra])
+    plan = cli.make_plan(
+        cli.describe(audio), beats, pulse[::4].tolist(), 20.0, cli.MODEL
+    )
+    assert plan["schema"] == 4
+    assert plan["status"] == "review"
+    assert plan["excluded"] == [beats.index(extra)]
+    assert plan["beats"] == beats
+    assert [beats[i] for i in plan["grid_to_raw"]] == pulse.tolist()
+    assert plan["residual_ms"]["max"] == 0
+    path = tmp_path / "plan.json"
+    cli.save(path, plan)
+    assert cli.load(path) == plan
+
+
+def test_close_peaks_with_ambiguous_timing_or_downbeat_stay():
+    pulse = np.arange(0.5, 20, 0.5).tolist()
+    for pair, down in [
+        ([1.96, 2.04], pulse[::4]),
+        ([1.92, 2.0], sorted([*pulse[::4], 1.92])),
+    ]:
+        beats = pulse[:3] + pair + pulse[4:]
+        plan = cli.make_plan({"duration": 20}, beats, down, 20.0, cli.MODEL)
+        assert plan["schema"] == 1 and plan["status"] == "review"
+
+
+def test_phase_disagreement_is_separate_from_pulse(tmp_path, capsys):
+    beats = np.arange(0, 60, 0.5).tolist()
+    down = beats[:64:4] + beats[66::4]
+    plan = cli.make_plan({"duration": 60}, beats, down, 20.0, cli.MODEL)
+    assert plan["residual_ms"]["max"] == 0
+    assert phase_conflicts(plan) == [(33.0, 59.0)]
+    cli.summary(plan)
+    text = capsys.readouterr().out
+    assert "33.000–59.000" in text and text.count("Inconsistent 4/4") == 0
+    with pytest.raises(adapter.Skip, match="Bar phase unresolved"):
+        adapter.install_sections(plan)
+
+
+def test_duplicate_and_bridge_share_raw_mapping():
+    beats, down = bursts(0.5, [32])
+    beats.insert(3, 2.42)
+    plan = cli.make_plan({"duration": 50}, beats, down, 20.0, cli.MODEL)
+    assert plan["options"]["duplicate_indices"] == [3]
+    assert plan["options"]["automatic_bridges"] == [[17.0, 21.0]]
+    assert plan["grid_to_raw"].count(None) == 7
+    assert sorted(plan["accepted"] + plan["excluded"]) == list(range(len(beats)))
+    assert plan["grid_to_raw"][-1] == len(beats) - 1

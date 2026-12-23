@@ -73,6 +73,71 @@ def residuals(errors):
     )
 
 
+def duplicate_indices(t, down):
+    """Drop one close peak only when the surrounding pulse clearly favors its neighbor."""
+    intervals = np.diff(t)
+    removed = []
+    for i in np.flatnonzero(intervals < 0.12).tolist():
+        if i < 3 or i + 4 >= len(t) or (removed and i - removed[-1] < 4):
+            continue
+        context = intervals[[i - 3, i - 2, i + 2, i + 3]]
+        period = np.median(context)
+        if intervals[i] > 0.25 * period or max(abs(context - period)) > 0.1 * period:
+            continue
+        # Both neighboring intervals should agree after dropping the loser.
+        scores = [
+            max(abs(t[j] - t[i - 1] - period), abs(t[i + 2] - t[j] - period))
+            for j in (i, i + 1)
+        ]
+        if min(scores) > 0.08 * period or abs(scores[0] - scores[1]) < 0.05 * period:
+            continue
+        loser = i + int(scores[1] > scores[0])
+        if np.any(abs(down - t[loser]) <= 0.07):
+            continue
+        removed.append(loser)
+    return removed
+
+
+def remap_detections(result, t, removed):
+    """Translate cleaned positions back to original evidence, including bridged spans."""
+    raw = np.delete(np.arange(len(t)), removed).tolist()
+    mapping = result.get("grid_to_raw", range(len(raw)))
+    result["grid_to_raw"] = [None if i is None else raw[i] for i in mapping]
+    for key in ("aligned_downbeats", "accepted", "excluded"):
+        result[key] = [raw[i] for i in result[key]]
+    result["excluded"] = sorted(result["excluded"] + removed)
+    result["status"] = "review"
+    for i in removed:
+        result["warnings"].append(
+            {
+                "seconds": float(t[i]),
+                "reason": "Duplicate peak excluded; neighboring beats support one pulse",
+            }
+        )
+    result["warnings"].sort(key=lambda w: w["seconds"])
+
+
+def phase_conflicts(plan):
+    """Locate sustained half-bar disagreements without changing the beat count."""
+    mapping = plan.get("grid_to_raw", range(len(plan["beats"])))
+    aligned = set(plan["aligned_downbeats"])
+    indices = [i for i, raw in enumerate(mapping) if raw in aligned]
+    runs = []
+    for _, group in itertools.groupby(
+        enumerate(indices), lambda pair: pair[1] - 4 * pair[0]
+    ):
+        run = [i for _, i in group]
+        if len(run) >= 5:
+            runs.append(run)
+    if not any(run[0] % 4 == plan["phase"] for run in runs):
+        return []
+    return [
+        (plan["beats"][mapping[run[0]]], plan["beats"][mapping[run[-1]]])
+        for run in runs
+        if (run[0] - plan["phase"]) % 4 == 2
+    ]
+
+
 def fit(beats, downbeats, duration, target_ms=20.0):
     if type(target_ms) not in (int, float) or not 0 < target_ms <= 100:
         raise ValueError("target-ms must be in (0, 100]")

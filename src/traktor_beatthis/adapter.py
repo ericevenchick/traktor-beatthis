@@ -6,7 +6,7 @@ from itertools import pairwise
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
-from .grid import reconstruct
+from .grid import phase_conflicts, reconstruct
 from .location import unique_match
 
 
@@ -18,13 +18,24 @@ def install_sections(plan):
     """Keep the fitted timeline, starting on a supported one after a pickup."""
     if not plan["bpms"]:
         raise Skip("No supported grid")
+    conflicts = phase_conflicts(plan)
+    if conflicts:
+        start, end = max(conflicts, key=lambda span: span[1] - span[0])
+        raise Skip(
+            f"Bar phase unresolved; longest two-beat disagreement: {start:.3f}–{end:.3f} s"
+        )
     grid = reconstruct(plan["anchors"])
     mapping = plan.get("grid_to_raw", range(len(grid)))
     aligned = set(plan["aligned_downbeats"])
     down = [i for i, raw in enumerate(mapping) if raw in aligned]
     last = len(grid) - 1
     start, end = plan["phase"], last
-    allowed = ("Isolated timing outlier", "Residual exceeds target", "Listen through ")
+    allowed = (
+        "Isolated timing outlier",
+        "Residual exceeds target",
+        "Listen through ",
+        "Duplicate peak excluded",
+    )
     meter = ("Inconsistent 4/4", "Missing downbeat evidence at track edge")
     for warning in plan["warnings"]:
         reason = warning["reason"]

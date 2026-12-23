@@ -163,7 +163,17 @@ successfully. Compare with `refit --no-auto` to disable the filter.
 Older schema 2 plans still work with `preview`. Refitting them runs the
 automatic filter on the original detections.
 
-Schemas 2 and 3 retain the original `beats` and `downbeats`. `accepted`,
+The filter also checks for two peaks less than 120 ms apart. It can
+exclude one when nearby intervals establish a stable pulse, the timing
+clearly favors the other peak and the rejected peak has no downbeat
+support. Schema 4 records these raw indices in `options.duplicate_indices`.
+Residuals omit those duplicates. The original timestamps stay available.
+
+Long runs of downbeat labels two beats away from the proposed one are
+reported as ranges. A steady pulse alone cannot resolve this disagreement;
+the installer skips the track. Listen to the accented clicks in those ranges.
+
+Schemas 2–4 retain the original `beats` and `downbeats`. `accepted`,
 `excluded` and `aligned_downbeats` refer to raw indices. Anchors use
 the proposed beat count; `grid_to_raw` maps each proposed beat back to
 the detector or `null` for inferred clicks. Errors exclude the interior
